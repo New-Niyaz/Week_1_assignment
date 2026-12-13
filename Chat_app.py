@@ -1,73 +1,42 @@
+import ollama
 import streamlit as st
-from transformers import AutoModelForCausalLM, AutoTokenizer
 
-MODEL_ID = "HuggingFaceTB/SmolLM2-360M-Instruct"
+MODEL_NAME = "qwen2.5:0.5b"
 
-st.set_page_config(page_title="Local SmolLM2 Chat", page_icon="🤖")
-st.title("🤖 Local SmolLM2-360M Chat")
-st.caption("Running 100% locally on your CPU via Hugging Face Transformers")
+st.set_page_config(page_title="Local Qwen 2.5 Chat", page_icon="⚡")
+st.title("⚡ Local Qwen 2.5 (0.5B) Chat")
+st.caption("Powered by Ollama running locally on your machine")
 
-
-# Load model & tokenizer once and cache in memory across reruns
-@st.cache_resource
-def load_model():
-    tokenizer = AutoTokenizer.from_pretrained(MODEL_ID)
-    model = AutoModelForCausalLM.from_pretrained(MODEL_ID)
-    return tokenizer, model
-
-
-with st.spinner("Loading SmolLM2-360M from local cache..."):
-    tokenizer, model = load_model()
-
-# Sidebar controls for generation tuning
 with st.sidebar:
     st.header("Model Settings")
-    max_tokens = st.slider("Max New Tokens", min_value=30, max_value=250, value=120)
-    temperature = st.slider("Temperature", min_value=0.1, max_value=1.2, value=0.7, step=0.1)
+    temperature = st.slider("Temperature", 0.1, 1.2, 0.7, 0.1)
     if st.button("Clear Chat History"):
         st.session_state.messages = []
         st.rerun()
 
-# Initialize chat history
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
-# Render existing conversation messages
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
 
-# Chat input box at the bottom
-if prompt := st.chat_input("Ask SmolLM2 anything..."):
-    # 1. Show and save user prompt
+if prompt := st.chat_input("Ask Qwen 2.5 anything..."):
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.markdown(prompt)
 
-    # 2. Generate assistant reply
     with st.chat_message("assistant"):
-        with st.spinner("Thinking..."):
-            # Pass recent conversation turns (last 6 messages to stay fast on CPU)
-            recent_messages = st.session_state.messages[-6:]
-            input_text = tokenizer.apply_chat_template(
-                recent_messages,
-                tokenize=False,
-                add_generation_prompt=True,
+        def stream_response():
+            stream = ollama.chat(
+                model=MODEL_NAME,
+                messages=st.session_state.messages[-6:],
+                options={"temperature": temperature},
+                stream=True,
             )
-            inputs = tokenizer(input_text, return_tensors="pt")
+            for chunk in stream:
+                yield chunk["message"]["content"]
 
-            outputs = model.generate(
-                **inputs,
-                max_new_tokens=max_tokens,
-                temperature=temperature,
-                do_sample=True,
-            )
+        reply = st.write_stream(stream_response())
 
-            reply = tokenizer.decode(
-                outputs[0][inputs["input_ids"].shape[-1] :],
-                skip_special_tokens=True,
-            )
-            st.markdown(reply)
-
-    # 3. Save assistant reply to session history
     st.session_state.messages.append({"role": "assistant", "content": reply})
